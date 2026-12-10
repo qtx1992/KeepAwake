@@ -19,6 +19,10 @@ internal static class Program
     // 注册表路径（当前用户 HKCU，无需管理员权限）
     private const string RegistryPath = @"Software\SimpleKeepAwake08301730";
 
+    // 开机启动项：写入当前用户 Run 键，登录时由系统自动拉起，无需管理员权限
+    private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    internal const string RunValueName = "SimpleKeepAwake";
+
     [DllImport("kernel32.dll")]
     internal static extern uint SetThreadExecutionState(uint flags);
 
@@ -176,6 +180,106 @@ internal static class Program
         return true;
     }
 
+    // 读取 Run 键中的原始命令行（未设置时返回 null）
+    internal static string ReadStartupValue()
+    {
+        try
+        {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
+            {
+                if (key == null)
+                    return null;
+                return key.GetValue(RunValueName) as string;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // 当前是否已登记开机启动
+    internal static bool IsStartupEnabled()
+    {
+        return !string.IsNullOrEmpty(ReadStartupValue());
+    }
+
+    // 界面加载时校准开机启动状态：条目存在但指向旧路径（程序被移动过）时改写为当前路径
+    internal static bool LoadStartupState()
+    {
+        string raw = ReadStartupValue();
+        if (string.IsNullOrEmpty(raw))
+            return false;
+
+        string expected = QuotePath(Application.ExecutablePath);
+        if (!string.Equals(raw, expected, StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
+                {
+                    if (key != null)
+                        key.SetValue(RunValueName, expected, RegistryValueKind.String);
+                }
+            }
+            catch
+            {
+                // 校准失败不影响“已启用”的判定，下次勾选操作会重新写入
+            }
+        }
+        return true;
+    }
+
+    // 开启/关闭开机启动；返回是否写入成功
+    internal static bool SetStartup(bool enabled)
+    {
+        try
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKeyPath))
+            {
+                if (key == null)
+                    return false;
+
+                if (enabled)
+                    key.SetValue(RunValueName, QuotePath(Application.ExecutablePath), RegistryValueKind.String);
+                else
+                    key.DeleteValue(RunValueName, false);
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // 自检用：把 Run 值恢复为原始内容（null 表示删除）
+    internal static void RestoreStartupValue(string raw)
+    {
+        try
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKeyPath))
+            {
+                if (key == null)
+                    return;
+
+                if (string.IsNullOrEmpty(raw))
+                    key.DeleteValue(RunValueName, false);
+                else
+                    key.SetValue(RunValueName, raw, RegistryValueKind.String);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    // 命令行带空格时需要用引号包裹，系统才能正确解析可执行文件路径
+    private static string QuotePath(string path)
+    {
+        return "\"" + path + "\"";
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -191,6 +295,20 @@ internal static class Program
                 IsActive(thursday.Add(new TimeSpan(12, 0, 0)), DefaultStart, DefaultEnd, AllDaysMask & ~onlyThursday) ||
                 IsActive(thursday.Add(new TimeSpan(17, 30, 0)), DefaultStart, DefaultEnd, AllDaysMask))
                 return 1;
+
+            // 开机启动写入/删除往返自检，结束后恢复原有条目
+            string originalStartup = ReadStartupValue();
+            try
+            {
+                if (!SetStartup(true) || !IsStartupEnabled())
+                    return 4;
+                if (!SetStartup(false) || IsStartupEnabled())
+                    return 5;
+            }
+            finally
+            {
+                RestoreStartupValue(originalStartup);
+            }
 
             try
             {
@@ -212,8 +330,8 @@ internal static class Program
             {
                 form.Shown += delegate
                 {
-                    // 7 个星期复选框 + startPicker + endPicker + applyBtn + rememberCheck + status + exit = 13 个控件
-                    shown = form.Controls.Count == 13;
+                    // 7 个星期复选框 + startPicker + endPicker + applyBtn + rememberCheck + startupCheck + status + exit = 14 个控件
+                    shown = form.Controls.Count == 14;
                     form.BeginInvoke(new Action(form.Close));
                 };
                 Application.Run(form);
@@ -256,6 +374,7 @@ internal sealed class AwakeForm : Form
     private readonly DateTimePicker endPicker = new DateTimePicker();       // 结束时间选择器
     private readonly Button applyBtn = new Button();                        // “确定”按钮
     private readonly CheckBox rememberCheck = new CheckBox();               // “记住设置（写入注册表）”开关
+    private readonly CheckBox startupCheck = new CheckBox();                // “开机启动”开关（写入当前用户 Run 键）
     private readonly Label status = new Label();                            // 状态标签（含时间来源说明）
     private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     private readonly NotifyIcon tray = new NotifyIcon();
@@ -266,6 +385,7 @@ internal sealed class AwakeForm : Form
     private int daysMask;           // 当前生效的星期位掩码（bit 0=周一 ... bit 6=周日）
     private string configSourceText;// 当前时间配置来源说明（默认时间 / 已保存设置 / 临时生效）
     private bool? applied;          // 上次成功应用的系统休眠状态
+    private bool syncingStartup;    // 防止写入失败回退勾选状态时再次触发事件
 
     internal AwakeForm()
     {
@@ -325,6 +445,13 @@ internal sealed class AwakeForm : Form
         rememberCheck.AutoSize = true;
         rememberCheck.Location = new Point(18, 98);
 
+        // 3. 第三行右侧：“开机启动”，默认不勾选；勾选即登记开机启动，取消即移除
+        startupCheck.Text = "\u5f00\u673a\u542f\u52a8"; // “开机启动”
+        startupCheck.Checked = Program.LoadStartupState();
+        startupCheck.AutoSize = true;
+        startupCheck.Location = new Point(316, 98);
+        startupCheck.CheckedChanged += delegate { ToggleStartup(); };
+
         // 4. 第四行：运行状态 + 时间来源说明（例如：防休眠中（已保存设置））
         status.SetBounds(16, 132, 398, 30);
         status.TextAlign = ContentAlignment.MiddleCenter;
@@ -335,7 +462,7 @@ internal sealed class AwakeForm : Form
         exit.SetBounds(165, 176, 100, 34);
         exit.Click += delegate { Close(); };
 
-        Controls.AddRange(new Control[] { startPicker, endPicker, applyBtn, rememberCheck, status, exit });
+        Controls.AddRange(new Control[] { startPicker, endPicker, applyBtn, rememberCheck, startupCheck, status, exit });
 
         // 配置托盘右键菜单：“显示”与“退出”
         menu.Items.Add("\u663e\u793a", null, delegate { RestoreWindow(); });
@@ -424,6 +551,28 @@ internal sealed class AwakeForm : Form
                     : "\u65f6\u95f4\u5df2\u5728\u5f53\u524c\u8fd0\u884c\u751f\u6548\uff08\u6ce8\u518c\u8868\u5199\u5165\u5931\u8d25\uff09\u3002",
                 "\u9632\u4f11\u7720");
         }
+    }
+
+    // 勾选/取消“开机启动”后立即写入或移除当前用户 Run 键
+    private void ToggleStartup()
+    {
+        if (syncingStartup)
+            return;
+
+        bool wanted = startupCheck.Checked;
+        if (Program.SetStartup(wanted))
+            return;
+
+        // 写入失败时把勾选状态退回去，避免界面与实际开机启动状态不一致
+        syncingStartup = true;
+        startupCheck.Checked = !wanted;
+        syncingStartup = false;
+
+        MessageBox.Show(
+            wanted
+                ? "\u65e0\u6cd5\u6dfb\u52a0\u5f00\u673a\u542f\u52a8\uff08\u6ce8\u518c\u8868\u5199\u5165\u5931\u8d25\uff09\u3002"
+                : "\u65e0\u6cd5\u5173\u95ed\u5f00\u673a\u542f\u52a8\uff08\u6ce8\u518c\u8868\u5199\u5165\u5931\u8d25\uff09\u3002",
+            "\u9632\u4f11\u7720");
     }
 
     private void RestoreWindow()
