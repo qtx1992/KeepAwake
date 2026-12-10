@@ -11,6 +11,14 @@
 - **低开销与托盘驻留**：每 15 秒检测一次状态；支持单实例防多开、最小化隐藏至系统托盘，退出时自动恢复系统默认电源策略。
 - **广泛兼容**：基于 Windows 自带 .NET Framework 编译，兼容 Windows 7 / Windows 10 / Windows 11。
 
+## 下载
+
+编译好的程序见 [Releases](https://github.com/qtx1992/KeepAwake/releases)。
+
+## 版本迭代
+
+各阶段的完整源码保存在 [`versions/`](versions/README.md)：初版固定时段 → 可视化设置 → 注册表记忆 → 跨午夜时段 → 布局调整 → 开机启动。根目录 `KeepAwake.cs` 始终是最新版本（v6）。
+
 ## 快速编译（无需安装 Visual Studio / .NET SDK）
 
 Windows 系统内置 C# 编译器 `csc.exe`，在源码目录打开 PowerShell 执行以下命令即可生成单个 `.exe`：
