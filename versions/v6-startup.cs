@@ -1,6 +1,7 @@
 using Microsoft.Win32;                   // 用于读写 Windows 注册表
 using System;                              // 基础类型与时间结构（DateTime、TimeSpan、DayOfWeek）
 using System.Drawing;                      // 界面尺寸、字体、颜色与系统图标
+using System.IO;                            // 读取嵌入的程序图标资源
 using System.Runtime.InteropServices;        // 用于调用 Windows 底层 API（DllImport）
 using System.Threading;                    // 用于单实例防多开互斥量（Mutex）
 using System.Windows.Forms;                // Windows 桌面窗体与控件
@@ -274,6 +275,23 @@ internal static class Program
         }
     }
 
+    // 从嵌入资源中按指定尺寸加载程序图标；资源缺失时退回系统默认图标
+    internal static Icon LoadAppIcon(int size)
+    {
+        try
+        {
+            using (Stream stream = typeof(Program).Assembly.GetManifestResourceStream("KeepAwake.ico"))
+            {
+                if (stream != null)
+                    return new Icon(stream, size, size);
+            }
+        }
+        catch
+        {
+        }
+        return SystemIcons.Application;
+    }
+
     // 命令行带空格时需要用引号包裹，系统才能正确解析可执行文件路径
     private static string QuotePath(string path)
     {
@@ -406,7 +424,7 @@ internal sealed class AwakeForm : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        Icon = SystemIcons.Application;
+        Icon = Program.LoadAppIcon(32);   // 标题栏与任务栏图标（32×32）
 
         // 1. 第一行：周一到周日 7 个复选框（左右留边，列间距拉宽至 58px）
         string[] dayLabels = new string[]
@@ -468,7 +486,7 @@ internal sealed class AwakeForm : Form
         menu.Items.Add("\u663e\u793a", null, delegate { RestoreWindow(); });
         menu.Items.Add("\u9000\u51fa", null, delegate { Close(); });
 
-        tray.Icon = Icon;
+        tray.Icon = Program.LoadAppIcon(16); // 托盘图标（16×16）
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += delegate { RestoreWindow(); };
         tray.Visible = true;
