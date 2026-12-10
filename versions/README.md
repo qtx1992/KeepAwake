@@ -10,10 +10,11 @@
 | `v3-registry.cs` | 加入星期勾选与「记住设置（写入注册表）」，引入 `--self-test` / `--ui-test` | 360×224 |
 | `v4-cross-midnight.cs` | 支持跨午夜时段，默认周一至周日全选，状态行显示配置来源 | 400×206 |
 | `v5-layout.cs` | 重排控件间距，界面加宽 | 430×232 |
-| `v6-startup.cs` | 新增「开机启动」开关（写入当前用户 Run 键）与程序图标（16/32/48），即当前版本 | 430×232 |
+| `v6-startup.cs` | 新增「开机启动」开关（写入当前用户 Run 键）与程序图标（16/32/48） | 430×232 |
+| `v7-author-link.cs` | 左下角加入“作者：qtx”链接，点击打开项目主页，即当前版本 | 430×232 |
 
 ## 编译任意版本
 
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /target:winexe /out:KeepAwake.exe /win32icon:versions\KeepAwake.ico /resource:versions\KeepAwake.ico,KeepAwake.ico /reference:System.dll,System.Drawing.dll,System.Windows.Forms.dll /optimize+ versions\v6-startup.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /target:winexe /out:KeepAwake.exe /win32icon:versions\KeepAwake.ico /resource:versions\KeepAwake.ico,KeepAwake.ico /reference:System.dll,System.Drawing.dll,System.Windows.Forms.dll /optimize+ versions\v7-author-link.cs
 ```

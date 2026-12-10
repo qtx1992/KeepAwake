@@ -1,5 +1,6 @@
 using Microsoft.Win32;                   // 用于读写 Windows 注册表
 using System;                              // 基础类型与时间结构（DateTime、TimeSpan、DayOfWeek）
+using System.Diagnostics;                  // 打开项目主页
 using System.Drawing;                      // 界面尺寸、字体、颜色与系统图标
 using System.IO;                            // 读取嵌入的程序图标资源
 using System.Runtime.InteropServices;        // 用于调用 Windows 底层 API（DllImport）
@@ -23,6 +24,9 @@ internal static class Program
     // 开机启动项：写入当前用户 Run 键，登录时由系统自动拉起，无需管理员权限
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     internal const string RunValueName = "SimpleKeepAwake";
+
+    // 项目主页：点击界面左下角“作者：qtx”时打开
+    internal const string ProjectUrl = "https://github.com/qtx1992/KeepAwake";
 
     [DllImport("kernel32.dll")]
     internal static extern uint SetThreadExecutionState(uint flags);
@@ -275,6 +279,20 @@ internal static class Program
         }
     }
 
+    // 用系统默认浏览器打开项目主页
+    internal static bool OpenProjectPage()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(ProjectUrl) { UseShellExecute = true });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     // 从嵌入资源中按指定尺寸加载程序图标；资源缺失时退回系统默认图标
     internal static Icon LoadAppIcon(int size)
     {
@@ -348,8 +366,8 @@ internal static class Program
             {
                 form.Shown += delegate
                 {
-                    // 7 个星期复选框 + startPicker + endPicker + applyBtn + rememberCheck + startupCheck + status + exit = 14 个控件
-                    shown = form.Controls.Count == 14;
+                    // 7 个星期复选框 + startPicker + endPicker + applyBtn + rememberCheck + startupCheck + status + exit + authorLink = 15 个控件
+                    shown = form.Controls.Count == 15;
                     form.BeginInvoke(new Action(form.Close));
                 };
                 Application.Run(form);
@@ -474,13 +492,25 @@ internal sealed class AwakeForm : Form
         status.SetBounds(16, 132, 398, 30);
         status.TextAlign = ContentAlignment.MiddleCenter;
 
-        // 5. 第五行：“退出”按钮
+        // 5. 第五行左侧：“作者：qtx”，点击打开项目主页
+        LinkLabel authorLink = new LinkLabel();
+        authorLink.Text = "\u4f5c\u8005\uff1aqtx";  // “作者：qtx”
+        authorLink.LinkArea = new LinkArea(3, 3);     // 只给“qtx”加下划线
+        authorLink.AutoSize = true;
+        authorLink.Location = new Point(18, 184);
+        authorLink.LinkClicked += delegate
+        {
+            if (!Program.OpenProjectPage())
+                MessageBox.Show("\u65e0\u6cd5\u6253\u5f00\u9879\u76ee\u4e3b\u9875\uff1a" + Program.ProjectUrl, "\u9632\u4f11\u7720");
+        };
+
+        // 6. 第五行：“退出”按钮
         Button exit = new Button();
         exit.Text = "\u9000\u51fa"; // “退出”
         exit.SetBounds(165, 176, 100, 34);
         exit.Click += delegate { Close(); };
 
-        Controls.AddRange(new Control[] { startPicker, endPicker, applyBtn, rememberCheck, startupCheck, status, exit });
+        Controls.AddRange(new Control[] { startPicker, endPicker, applyBtn, rememberCheck, startupCheck, status, authorLink, exit });
 
         // 配置托盘右键菜单：“显示”与“退出”
         menu.Items.Add("\u663e\u793a", null, delegate { RestoreWindow(); });
